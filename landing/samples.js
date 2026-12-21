@@ -21,16 +21,6 @@ export const samples = [
     art: 'ember-grid'
   },
   {
-    id: 'lane-battle',
-    title: 'うんこ大惨事',
-    subtitle: 'LANE BATTLE',
-    description: 'うんこ軍団を編成・育成し、掃除係や便器、薬が守る敵陣へ。全30ステージの拠点攻防戦。',
-    href: './examples/games/lane-battle/index.html',
-    category: 'STRATEGY',
-    tags: ['拠点攻防', 'ブラウザでプレイ'],
-    art: 'lane-battle'
-  },
-  {
     id: 'rabbiters',
     title: 'ウサギ・イヤ・ラビット',
     subtitle: 'COOPERATIVE SURVIVAL',
@@ -39,16 +29,6 @@ export const samples = [
     category: 'ACTION',
     tags: ['アクション', '協力プレイ'],
     art: 'rabbiters'
-  },
-  {
-    id: 'life-survivors',
-    title: 'ジンセイガ・ツライデース',
-    subtitle: 'LIFE SURVIVAL',
-    description: '赤ちゃんから始まる30分の人生。隠れた才能を見極め、人生の手札で押し寄せる困難を退ける。',
-    href: './examples/games/life-survivors/index.html',
-    category: 'ACTION',
-    tags: ['サバイバー系', '協力プレイ'],
-    art: 'life-survivors'
   },
   {
     id: 'mamono-jinkei',

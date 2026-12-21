@@ -39,9 +39,7 @@ export default defineConfig({
       input: {
         home: resolve(root, 'index.html'),
         emberGrid: resolve(root, 'examples/games/ember-grid/index.html'),
-        laneBattle: resolve(root, 'examples/games/lane-battle/index.html'),
         rabbiters: resolve(root, 'examples/games/rabbiters/index.html'),
-        lifeSurvivors: resolve(root, 'examples/games/life-survivors/index.html'),
         yoruNoYashiki: resolve(root, 'examples/games/yoru-no-yashiki/index.html'),
         mamonoJinkei: resolve(root, 'examples/games/mamono-jinkei/index.html'),
         hoshiNoHamham: resolve(root, 'examples/games/hoshi-no-hamham/index.html'),
