@@ -43,7 +43,6 @@ test('workflow runs on main pushes only and gates dependent jobs by scope', () =
   assert.match(workflow, /fetch-depth: 0/)
   assert.match(workflow, /needs\.changes\.outputs\.pagesBrowser == 'true'/)
   assert.match(workflow, /needs\.changes\.outputs\.ember == 'true'/)
-  assert.match(workflow, /needs\.changes\.outputs\.life == 'true'[\s\S]*?npm run e2e:life-survivors/)
   assert.match(workflow, /needs\.check\.result == 'success'/)
   assert.match(workflow, /needs\.slow-checks\.result == 'skipped'/)
   assert.match(workflow, /needs\.browser\.result == 'skipped'/)
@@ -56,7 +55,7 @@ test('SDK jobs prefer generated-only exact caches and always verify before insta
   )
   const keySuffix =
     "${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('sdk/source.json', 'sdk/package.json', 'scripts/setup-sdk.mjs', 'scripts/sdk-source-text.mjs') }}"
-  for (const name of ['build', 'check', 'lane-node', 'unit', 'life-browser', 'slow-checks']) {
+  for (const name of ['build', 'check', 'unit', 'slow-checks']) {
     const job = workflow.match(new RegExp(`^  ${name}:\\n([\\s\\S]*?)(?=^  \\S)`, 'm'))?.[1]
     assert.ok(job, name)
     const steps = job
@@ -99,7 +98,7 @@ test('only jobs that never read public assets omit public from checkout without 
     '\r\n',
     '\n'
   )
-  for (const name of ['changes', 'lane-node', 'life-browser', 'browser', 'deploy']) {
+  for (const name of ['changes', 'browser', 'deploy']) {
     const job = workflow.match(new RegExp('^  ' + name + ':\\n([\\s\\S]*?)(?=^  \\S|(?![\\s\\S]))', 'm'))?.[1]
     assert.ok(job, name)
     const checkout = job.split(/^      - /m).find((step) => step.startsWith('uses: actions/checkout@v4'))
@@ -118,22 +117,9 @@ test('only jobs that never read public assets omit public from checkout without 
     )
   }
   assert.doesNotMatch(
-    workflow.replace(/^  (?:changes|lane-node|life-browser|browser|deploy):\n[\s\S]*?(?=^  \S|(?![\s\S]))/gm, ''),
+    workflow.replace(/^  (?:changes|browser|deploy):\n[\s\S]*?(?=^  \S|(?![\s\S]))/gm, ''),
     /sparse-checkout/
   )
-  // Lane Battle and life-survivors serve their own folders; neither suite nor its imports reads the public assets.
-  for (const scope of ['lane-battle', 'life-survivors']) {
-    const files = new Set(importEdges(scope).flatMap(({ file, target }) => [file, target].filter(Boolean)))
-    for (const file of [...files, `examples/games/${scope}/index.html`]) {
-      assert.doesNotMatch(file, /^public\//, scope)
-      if (/\.([cm]?[jt]sx?|html)$/.test(file))
-        assert.doesNotMatch(
-          readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'),
-          /\bpublic\/|tower-defense-/,
-          `${scope}: ${file}`
-        )
-    }
-  }
 })
 
 test('Pages browser caches only Mesa shaders with exact stable platform and dependency keys', () => {
@@ -353,7 +339,7 @@ test('Chromium jobs run on the Ubuntu image the pinned Playwright supports', () 
     '\n'
   )
   // Playwright 1.59.1 has no dependency table for Ubuntu 26.04, which ubuntu-latest now resolves to.
-  for (const name of ['check', 'unit', 'life-browser', 'browser']) {
+  for (const name of ['check', 'unit', 'browser']) {
     const job = jobOf(workflow, name)
     assert.ok(job, name)
     assert.match(job, pinned, name)
@@ -609,9 +595,7 @@ test(
     for (const game of [
       'tower_diffence_with_jev',
       'rabbiters',
-      'life-survivors',
       'ember-grid',
-      'lane-battle',
       'yoru-no-yashiki',
       'mamono-jinkei',
       'landing'
@@ -679,85 +663,6 @@ test('unit shards run independently and gate publication', () => {
   )
 })
 
-test('life browser shards run independently and gate publication', () => {
-  const workflow = readFileSync(new URL('../.github/workflows/check.yml', import.meta.url), 'utf8').replaceAll(
-    '\r\n',
-    '\n'
-  )
-  const check = workflow.match(/^  check:\n([\s\S]*?)(?=^  \S)/m)?.[1]
-  const browser = workflow.match(/^  life-browser:\n([\s\S]*?)(?=^  \S)/m)?.[1]
-  const deploy = workflow.slice(workflow.indexOf('  deploy:'))
-  assert.ok(check)
-  assert.ok(browser)
-  assert.doesNotMatch(check, /e2e:life-survivors/)
-  assert.match(browser, /^    needs: changes$/m)
-  assert.match(browser, /^    if: needs\.changes\.outputs\.life == 'true'$/m)
-  assert.match(browser, /fail-fast: false/)
-  assert.match(browser, /^        shard: \[1, 2, 3, 4\]$/m)
-  assert.ok(
-    browser.includes(
-      [
-        "      - name: Select this shard's life-survivors tests",
-        '        shell: bash',
-        '        run: |',
-        '          npx playwright test --config playwright.life-survivors.config.ts --list |',
-        '            node scripts/ci-pages-shard.mjs ${{ matrix.shard }} ${{ strategy.job-total }} > shard-tests.txt',
-        '          cat shard-tests.txt',
-        '          test -s shard-tests.txt',
-        '      - name: Test life-survivors in Chromium',
-        '        run: npm run e2e:life-survivors -- --test-list shard-tests.txt --workers=2\n'
-      ].join('\n')
-    )
-  )
-  assert.doesNotMatch(browser, /--shard=/)
-  assert.equal(
-    Number(browser.match(/npm run e2e:life-survivors -- --test-list shard-tests\.txt --workers=(\d+)/)?.[1]),
-    PAGES_WORKERS
-  )
-  assert.match(browser, /name: life-survivors-browser-\$\{\{ github\.sha \}\}-shard-\$\{\{ matrix\.shard \}\}/)
-  assert.match(deploy, /needs: \[[^\]\n]*\blife-browser\b[^\]\n]*\]/)
-  assert.match(deploy, /\(needs\.life-browser\.result == 'success' \|\| needs\.life-browser\.result == 'skipped'\) &&/)
-})
-
-test('Lane Node shards run independently and are required for publication', () => {
-  const workflow = readFileSync(new URL('../.github/workflows/check.yml', import.meta.url), 'utf8').replaceAll(
-    '\r\n',
-    '\n'
-  )
-  const lane = workflow.match(/^  lane-node:\n([\s\S]*?)(?=^  \S)/m)?.[1]
-  const deploy = workflow.slice(workflow.indexOf('  deploy:'))
-  assert.ok(lane)
-  assert.match(workflow, /laneNode: \$\{\{ steps\.scope\.outputs\.laneNode \}\}/)
-  assert.match(lane, /^    needs: changes$/m)
-  assert.match(lane, /^    if: needs\.changes\.outputs\.laneNode != ''$/m)
-  assert.match(lane, /fail-fast: false/)
-  assert.match(lane, /shard: \[1, 2, 3, 4, 5\]/)
-  assert.match(
-    lane,
-    /node --test --test-shard=\$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\} \$\{\{ needs\.changes\.outputs\.laneNode \}\}/
-  )
-  assert.match(lane, /actions\/cache@v4[\s\S]*?\.generated\/moqt-sdk/)
-  assert.match(lane, /node scripts\/setup-sdk\.mjs[\s\S]*?npm ci --ignore-scripts/)
-  assert.doesNotMatch(lane, /artifact|npm run build/)
-  assert.match(deploy, /needs: \[[^\]\n]*\blane-node\b[^\]\n]*\]/)
-  assert.match(
-    deploy,
-    /\(needs\.lane-node\.result == 'success' \|\| \(needs\.lane-node\.result == 'skipped' && needs\.changes\.outputs\.laneNode == ''\)\) &&/
-  )
-  const gate = deploy
-    .match(/^      (\(needs\.lane-node\.result.*) &&$/m)[1]
-    .replaceAll('needs.lane-node.result', 'result')
-    .replaceAll('needs.changes.outputs.laneNode', 'scope')
-  for (const scope of ['', 'examples/games/lane-battle/*.test.mjs']) {
-    for (const result of ['success', 'skipped', 'failure', 'cancelled']) {
-      assert.equal(
-        runInNewContext(gate, { result, scope }),
-        result === 'success' || (result === 'skipped' && scope === '')
-      )
-    }
-  }
-})
-
 test('deploy publishes only when the scope has Pages output and every selected check succeeded', () => {
   const workflow = readFileSync(new URL('../.github/workflows/check.yml', import.meta.url), 'utf8').replaceAll(
     '\r\n',
@@ -776,9 +681,7 @@ test('deploy publishes only when the scope has Pages output and every selected c
     .replaceAll('always()', 'true')
     .replaceAll('cancelled()', 'cancelledNow')
   const skipped = {
-    r_lane_node: 'skipped',
     r_unit: 'skipped',
-    r_life_browser: 'skipped',
     r_slow_checks: 'skipped',
     r_browser: 'skipped'
   }
@@ -790,165 +693,25 @@ test('deploy publishes only when the scope has Pages output and every selected c
       r_changes: 'success',
       r_build: 'success',
       r_check: 'success',
-      r_lane_node: 'success',
       r_unit: 'success',
-      r_life_browser: 'success',
       r_slow_checks: 'success',
       r_browser: 'success',
       o_pages: 'true',
-      o_laneNode: 'x',
       o_unit: 'x',
       ...outputs,
       ...overrides
     })
   assert.equal(evaluate(), true)
-  assert.equal(evaluate(skipped, { o_laneNode: '', o_unit: '' }), true)
+  assert.equal(evaluate(skipped, { o_unit: '' }), true)
   // CI-only scope: build still ran, but nothing is published.
-  assert.equal(evaluate(skipped, { o_pages: 'false', o_laneNode: '', o_unit: '' }), false)
+  assert.equal(evaluate(skipped, { o_pages: 'false', o_unit: '' }), false)
   for (const result of ['failure', 'cancelled']) {
-    for (const job of ['r_build', 'r_check', 'r_lane_node', 'r_unit', 'r_life_browser', 'r_slow_checks', 'r_browser']) {
+    for (const job of ['r_build', 'r_check', 'r_unit', 'r_slow_checks', 'r_browser']) {
       assert.equal(evaluate({ [job]: result }), false, `${job} ${result}`)
     }
   }
   assert.equal(evaluate({ cancelledNow: true }), false)
 })
-
-test('Lane Node discovery shards every file and all ten realistic cases exactly once', async () => {
-  const root = fileURLToPath(new URL('../', import.meta.url))
-  const files = globSync(selectScope(['package.json']).laneNode, { cwd: root })
-    .map((file) => file.replaceAll('\\', '/'))
-    .sort()
-  const battles = files.filter((file) => /realistic-battles.*\.test\.mjs$/.test(file))
-  assert.equal(battles.length, 5)
-  const helper = readFileSync(
-    new URL('../examples/games/lane-battle/realistic-battle-tests.mjs', import.meta.url),
-    'utf8'
-  )
-  const stripImports = (source) => source.replace(/^import .*\r?\n/gm, '').replace('export function ', 'function ')
-  const casesByFile = new Map()
-  for (const file of battles) {
-    const cases = []
-    const pending = []
-    const samples = Symbol('samples')
-    runInNewContext(stripImports(helper) + '\n' + stripImports(readFileSync(resolve(root, file), 'utf8')), {
-      test(name, options, callback) {
-        assert.equal(name, 'realistic formations meet all bars')
-        assert.equal(options.concurrency, true)
-        pending.push(callback({}))
-      },
-      collectRealisticSamples(stages, clearStages) {
-        assert.deepEqual(Array.from(stages), [8, 15, 22])
-        assert.deepEqual(Array.from(clearStages), [22])
-        return samples
-      },
-      testRealistic(_parent, actualSamples, stage, policy, group) {
-        assert.equal(actualSamples, samples)
-        cases.push(`${stage}:${policy}:${group}`)
-      }
-    })
-    await Promise.all(pending)
-    assert.equal(pending.length, 1)
-    assert.equal(cases.length, 2)
-    casesByFile.set(file, cases)
-  }
-  const expected = [8, 15, 22].flatMap((stage) =>
-    ['keep', 'casual'].flatMap((policy) =>
-      (stage === 8 ? ['fresh'] : ['fresh', 'old']).map((group) => `${stage}:${policy}:${group}`)
-    )
-  )
-  assert.deepEqual([...casesByFile.values()].flat().sort(), expected.sort())
-  const directory = mkdtempSync(join(tmpdir(), 'lane-node-shards-'))
-  const env = { ...process.env }
-  delete env.NODE_TEST_CONTEXT
-  try {
-    for (const file of [...files, 'new-suite.test.mjs']) {
-      const name = file.split('/').at(-1)
-      writeFileSync(join(directory, name), `import { test } from 'node:test'; test(${JSON.stringify(file)}, () => {})`)
-    }
-    const partitions = [1, 2, 3, 4, 5].map((shard) =>
-      execFileSync(process.execPath, ['--test', '--test-reporter=tap', `--test-shard=${shard}/5`, '*.test.mjs'], {
-        cwd: directory,
-        encoding: 'utf8',
-        env
-      })
-        .split(/\r?\n/)
-        .filter((line) => line.startsWith('# Subtest: '))
-        .map((line) => line.slice('# Subtest: '.length))
-    )
-    assert.deepEqual(partitions.flat().sort(), [...files, 'new-suite.test.mjs'].sort())
-    for (const partition of partitions) assert.equal(partition.filter((file) => battles.includes(file)).length, 1)
-  } finally {
-    rmSync(directory, { recursive: true, force: true })
-  }
-})
-
-test(
-  'life browser shards deal sorted tests in turn and recollect each exactly once',
-  {
-    skip:
-      !existsSync(new URL('../node_modules/@playwright/test/cli.js', import.meta.url)) &&
-      'dependencies are not installed'
-  },
-  () => {
-    const root = fileURLToPath(new URL('../', import.meta.url))
-    const list = (...args) =>
-      execFileSync(
-        process.execPath,
-        [
-          'node_modules/@playwright/test/cli.js',
-          'test',
-          '--config=playwright.life-survivors.config.ts',
-          '--list',
-          '--reporter=list',
-          ...args
-        ],
-        { cwd: root, encoding: 'utf8', env: { ...process.env, FORCE_COLOR: '0' } }
-      )
-    const source = list()
-    const all = parsePagesList(source)
-    assert.ok(all.length > 0)
-    const workflow = readFileSync(new URL('../.github/workflows/check.yml', import.meta.url), 'utf8').replaceAll(
-      '\r\n',
-      '\n'
-    )
-    const browser = workflow.match(/^  life-browser:\n([\s\S]*?)(?=^  \S)/m)?.[1]
-    assert.ok(browser)
-    const shards = JSON.parse(browser.match(/shard: (\[[^\]\n]+\])/)?.[1] ?? 'null')
-    assert.deepEqual(shards, [1, 2, 3, 4])
-    // Equal weights deal the sorted titles in turn, which spreads each family of viewport or stage variants.
-    const weights = JSON.parse(readFileSync(join(root, 'scripts/ci-pages-weights.json'), 'utf8'))
-    assert.ok(all.every((name) => weights.seconds[`tests/${name}`] === undefined))
-    const directory = mkdtempSync(join(tmpdir(), 'life-browser-shards-'))
-    try {
-      const partitions = shards.map((shard) => {
-        const output = execFileSync(
-          process.execPath,
-          ['scripts/ci-pages-shard.mjs', String(shard), String(shards.length)],
-          {
-            cwd: root,
-            encoding: 'utf8',
-            input: source
-          }
-        )
-        const names = output.trimEnd().split('\n')
-        assert.deepEqual(names, selectPagesShard(all, shard, shards.length, weights))
-        const path = join(directory, `shard-${shard}.txt`)
-        writeFileSync(path, output)
-        const recollected = parsePagesList(list('--test-list', path))
-        assert.deepEqual([...recollected].sort(), [...names].sort())
-        return recollected
-      })
-      const counts = partitions.map((partition) => partition.length)
-      assert.ok(Math.min(...counts) > 0)
-      assert.ok(Math.max(...counts) - Math.min(...counts) <= 1)
-      const selected = partitions.flat()
-      assert.equal(new Set(selected).size, selected.length)
-      assert.deepEqual(selected.sort(), [...all].sort())
-    } finally {
-      rmSync(directory, { recursive: true, force: true })
-    }
-  }
-)
 
 test('documentation and instruction changes do not run game checks or publish', () => {
   const scope = selectScope([
@@ -959,10 +722,9 @@ test('documentation and instruction changes do not run game checks or publish', 
     '.agents/config.json',
     '.codex/config.toml'
   ])
-  for (const key of ['runtime', 'pages', 'pagesBrowser', 'life', 'bot', 'debug', 'ci']) assert.equal(scope[key], false)
+  for (const key of ['runtime', 'pages', 'pagesBrowser', 'bot', 'debug', 'ci']) assert.equal(scope[key], false)
   assert.equal(scope.unit, '')
   assert.equal(scope.node, '')
-  assert.equal(scope.laneNode, '')
   const workflow = readFileSync(new URL('../.github/workflows/check.yml', import.meta.url), 'utf8').replaceAll(
     '\r\n',
     '\n'
@@ -973,7 +735,7 @@ test('documentation and instruction changes do not run game checks or publish', 
   )
 })
 
-for (const game of ['rabbiters', 'life-survivors', 'ember-grid', 'yoru-no-yashiki', 'mamono-jinkei']) {
+for (const game of ['rabbiters', 'ember-grid', 'yoru-no-yashiki', 'mamono-jinkei']) {
   test(game + ' changes select only that game', () => {
     // The landing E2E starts rabbiters and yoru-no-yashiki, so they also select landing.
     const landing = game === 'rabbiters' || game === 'yoru-no-yashiki'
@@ -985,30 +747,14 @@ for (const game of ['rabbiters', 'life-survivors', 'ember-grid', 'yoru-no-yashik
       const scope = selectScope([path, 'README.md'])
       assert.equal(scope.unit, 'examples/games/' + game + '/tests')
       assert.equal(scope.node, landing ? 'tests/landing-catalog.test.mjs' : '')
-      assert.equal(scope.laneNode, '')
       assert.equal(scope.pages, true)
-      assert.equal(
-        scope.pagesBrowser,
-        landing || game === 'ember-grid' || game === 'life-survivors' || game === 'mamono-jinkei'
-      )
-      assert.equal(scope.life, game === 'life-survivors')
+      assert.equal(scope.pagesBrowser, landing || game === 'ember-grid' || game === 'mamono-jinkei')
       if (landing) assert.equal(scope.browser, 'landing-e2e.spec.ts')
-      if (game === 'life-survivors') assert.equal(scope.browser, 'life-survivors-published-e2e.spec.ts')
       if (game === 'mamono-jinkei') assert.equal(scope.browser, 'mamono-jinkei-published-e2e.spec.ts')
       for (const key of ['bot', 'debug']) assert.equal(scope[key], false)
     }
   })
 }
-
-test('lane battle selects its Node suites rather than unrelated Vitest suites', () => {
-  const scope = selectScope(['examples/games/lane-battle/main.js'])
-  assert.equal(scope.unit, '')
-  // The landing E2E starts lane-battle and clicks its simulation's unit cost.
-  assert.equal(scope.node, 'tests/landing-catalog.test.mjs')
-  assert.equal(scope.browser, 'landing-e2e.spec.ts')
-  assert.equal(scope.laneNode, 'examples/games/lane-battle/*.test.mjs')
-  assert.deepEqual(selectScope(['tests/lane-battle-new.test.mjs']), scope)
-})
 
 test('tower assets and supporting tools include tower contracts, browser and bot checks', () => {
   for (const path of [
@@ -1023,7 +769,6 @@ test('tower assets and supporting tools include tower contracts, browser and bot
     assert.equal(scope.pagesBrowser, true)
     assert.equal(scope.bot, true)
     assert.equal(scope.debug, false)
-    assert.equal(scope.laneNode, '')
   }
 })
 
@@ -1036,15 +781,12 @@ test('standalone bot and debug changes run no game checks and publish nothing', 
   assert.equal(debug.debug, true)
   assert.equal(debug.runtime, false)
   assert.equal(debug.pages, false)
-  assert.equal(bot.laneNode, '')
-  assert.equal(debug.laneNode, '')
 })
 
 test('landing changes run landing contracts and browser checks only', () => {
   const scope = selectScope(['index.html'])
   assert.equal(scope.unit, '')
   assert.equal(scope.node, 'tests/landing-catalog.test.mjs')
-  assert.equal(scope.laneNode, '')
   assert.equal(scope.browser, 'landing-e2e.spec.ts')
   assert.equal(scope.pagesBrowser, true)
   assert.deepEqual(JSON.parse(scope.shards), [1])
@@ -1094,7 +836,7 @@ test('a push that changes only Pages tower specs runs just those specs without p
     assert.equal(scope.ci, true, spec)
     assert.equal(scope.tower, false, spec)
     assert.equal(scope.bot, false, spec)
-    for (const key of ['unit', 'node', 'laneNode']) assert.equal(scope[key], '', spec)
+    for (const key of ['unit', 'node']) assert.equal(scope[key], '', spec)
     const expected = Array.from({ length: weightedShards([spec]) }, (_, index) => index + 1)
     assert.deepEqual(JSON.parse(scope.shards), expected, spec)
   }
@@ -1164,8 +906,8 @@ test('tower unit and Node contract test files are the only unit and Node targets
   assert.equal(node.pagesBrowser, false)
   assert.equal(node.ci, true)
   // A directory target keeps every unit shard.
-  const mixed = selectScope(['examples/games/life-survivors/src/main.ts', 'tests/caster-motion-v3.test.ts'])
-  assert.equal(mixed.unit, 'examples/games/life-survivors/tests tests/caster-motion-v3.test.ts')
+  const mixed = selectScope(['examples/games/mamono-jinkei/src/main.ts', 'tests/caster-motion-v3.test.ts'])
+  assert.equal(mixed.unit, 'examples/games/mamono-jinkei/tests tests/caster-motion-v3.test.ts')
   assert.equal(mixed.unitShards, '[1,2,3,4]')
   // Fixtures are not test files, so they keep the full tower scope.
   const fixture = selectScope(['examples/games/tower_diffence_with_jev/tests/fixtures/difficulty-v1/assault.json'])
@@ -1194,13 +936,12 @@ test('a push that deletes a tower test file checks the whole tower scope instead
 })
 
 test('tower test files are added to what other changed games select', () => {
-  const scope = selectScope(['tests/tower-title-e2e.spec.ts', 'examples/games/life-survivors/src/main.ts'])
-  assert.equal(scope.life, true)
+  const scope = selectScope(['tests/tower-title-e2e.spec.ts', 'examples/games/mamono-jinkei/src/main.ts'])
   assert.equal(scope.tower, false)
   assert.equal(scope.pages, true)
   assert.equal(scope.pagesBrowser, true)
-  assert.equal(scope.browser, 'life-survivors-published-e2e.spec.ts tower-title-e2e.spec.ts')
-  assert.equal(scope.unit, 'examples/games/life-survivors/tests')
+  assert.equal(scope.browser, 'mamono-jinkei-published-e2e.spec.ts tower-title-e2e.spec.ts')
+  assert.equal(scope.unit, 'examples/games/mamono-jinkei/tests')
   assert.equal(scope.unitShards, '[1,2,3,4]')
 })
 
@@ -1246,7 +987,6 @@ test('shared dependencies, CI jobs and runners, and unknown paths conservatively
     'new-runtime.js'
   ]) {
     const scope = selectScope([path])
-    assert.equal(scope.laneNode, 'examples/games/lane-battle/*.test.mjs')
     assert.deepEqual(scope.node.split(' '), [
       'tests/published-motion-verification.test.mjs',
       'tests/published-refined-motions.test.mjs',
@@ -1255,24 +995,17 @@ test('shared dependencies, CI jobs and runners, and unknown paths conservatively
       'tests/tower-model-sidecars.test.mjs',
       'tests/landing-catalog.test.mjs'
     ])
-    for (const game of [
-      'tower_diffence_with_jev',
-      'rabbiters',
-      'life-survivors',
-      'ember-grid',
-      'yoru-no-yashiki',
-      'mamono-jinkei'
-    ])
+    for (const game of ['tower_diffence_with_jev', 'rabbiters', 'ember-grid', 'yoru-no-yashiki', 'mamono-jinkei'])
       assert.ok(scope.unit.includes('examples/games/' + game + '/tests'))
-    for (const key of ['debug', 'bot', 'audit', 'pagesBrowser', 'life', 'ci']) assert.equal(scope[key], true)
+    for (const key of ['debug', 'bot', 'audit', 'pagesBrowser', 'ci']) assert.equal(scope[key], true)
   }
 })
 
 test('shared code checks only the games that use the changed file', () => {
   const table = {
-    'examples/games/shared/UiSound.ts': ['tower', 'rabbiters', 'life-survivors', 'ember-grid', 'lane-battle'],
+    'examples/games/shared/UiSound.ts': ['tower', 'rabbiters', 'ember-grid'],
     'examples/games/shared/ImpactArt.ts': ['tower', 'ember-grid'],
-    'utils/relayPresets.ts': ['tower', 'rabbiters', 'life-survivors', 'mamono-jinkei', 'anima-front'],
+    'utils/relayPresets.ts': ['tower', 'rabbiters', 'mamono-jinkei', 'anima-front'],
     'utils/media/objectStatus.ts': ['tower', 'yoru-no-yashiki'],
     'utils/moqJson.ts': ['tower'],
     'lib/moqt/moqtClient.ts': ['tower', 'yoru-no-yashiki']
@@ -1281,13 +1014,9 @@ test('shared code checks only the games that use the changed file', () => {
   for (const [path, users] of Object.entries(table)) {
     assert.deepEqual(classify(path), users, path)
     const scope = selectScope([path])
-    const units = users
-      .filter((user) => user !== 'lane-battle')
-      .map((user) => 'examples/games/' + (dirs[user] ?? user) + '/tests')
+    const units = users.map((user) => 'examples/games/' + (dirs[user] ?? user) + '/tests')
     for (const unit of units) assert.ok(scope.unit.includes(unit), `${path} ${unit}`)
     assert.equal(scope.unit.split(' ').filter((unit) => unit.endsWith('/tests')).length, units.length, path)
-    assert.equal(scope.laneNode, users.includes('lane-battle') ? 'examples/games/lane-battle/*.test.mjs' : '', path)
-    assert.equal(scope.life, users.includes('life-survivors'), path)
     assert.equal(scope.ember, users.includes('ember-grid'), path)
     assert.equal(scope.tower, users.includes('tower'), path)
     assert.equal(scope.audit, false, path)
@@ -1296,7 +1025,6 @@ test('shared code checks only the games that use the changed file', () => {
     if (!users.includes('tower')) assert.equal(scope.node, '', path)
     assert.equal(scope.browser.includes('tower-'), users.includes('tower'), path)
     assert.equal(scope.browser.includes('ember-grid'), users.includes('ember-grid'), path)
-    assert.equal(scope.browser.includes('life-survivors'), users.includes('life-survivors'), path)
   }
   for (const path of ['utils/newHelper.ts', 'lib/moqt/other.ts', 'examples/games/shared/NewThing.ts'])
     assert.deepEqual(classify(path), ['shared'], path)
@@ -1354,8 +1082,7 @@ test('a workflow change runs only the jobs whose definitions changed', () => {
   assert.ok(jobNames.includes('deploy') && jobNames.includes('changes'))
   assert.deepEqual(selectScope([workflowFile]), full)
   assert.deepEqual(selectScope([workflowFile], { workflowJobs: 'all' }), full)
-  const isFull = (scope) =>
-    scope.audit && scope.life && scope.laneNode !== '' && scope.debug && scope.unit === full.unit
+  const isFull = (scope) => scope.audit && scope.debug && scope.unit === full.unit
   const evaluate = (job, scope) => {
     const block = checkWorkflow.match(new RegExp(`^  ${job}:\n([\s\S]*?)(?=^  [A-Za-z0-9_-]+:|(?![\s\S]))`, 'm'))[1]
     const condition = block.match(/^    if: (.*)$/m)?.[1]
@@ -1376,16 +1103,11 @@ test('a workflow change runs only the jobs whose definitions changed', () => {
     assert.equal(evaluate(job, scope), true, job)
     if (job !== 'slow-checks') assert.equal(scope.audit, false, job)
   }
-  const life = selectScope([workflowFile], { workflowJobs: ['life-browser'] })
-  assert.equal(life.life, true)
-  for (const key of ['unit', 'laneNode', 'node']) assert.equal(life[key], '', key)
-  for (const key of ['pagesBrowser', 'pages', 'runtime', 'tower', 'audit']) assert.equal(life[key], false, key)
   const check = selectScope([workflowFile], { workflowJobs: ['check'] })
   assert.equal(check.runtime, true)
   assert.equal(check.pages, false)
   assert.equal(check.node, full.node)
-  for (const key of ['unit', 'laneNode']) assert.equal(check[key], '', key)
-  assert.equal(check.life, false)
+  assert.equal(check.unit, '')
   const slow = selectScope([workflowFile], { workflowJobs: ['slow-checks'] })
   assert.equal(slow.tower, true)
   assert.equal(slow.unit, '')
@@ -1401,18 +1123,16 @@ test('a workflow change runs only the jobs whose definitions changed', () => {
   assert.equal(browser.unit, '')
   assert.deepEqual(selectScope([workflowFile], { workflowJobs: ['unit', 'changes'] }), full)
   assert.deepEqual(
-    selectScope([workflowFile, 'examples/games/life-survivors/src/game.ts'], { workflowJobs: ['unit'] }),
+    selectScope([workflowFile, 'examples/games/mamono-jinkei/src/game.ts'], { workflowJobs: ['unit'] }),
     {
-      ...selectScope(['examples/games/life-survivors/src/game.ts']),
+      ...selectScope(['examples/games/mamono-jinkei/src/game.ts']),
       ci: true,
       unit: full.unit
     }
   )
-  const combined = selectScope([workflowFile, 'examples/games/life-survivors/src/game.ts'], { workflowJobs: ['unit'] })
+  const combined = selectScope([workflowFile, 'examples/games/mamono-jinkei/src/game.ts'], { workflowJobs: ['unit'] })
   assert.equal(combined.unit, full.unit)
-  assert.equal(combined.life, true)
-  assert.equal(combined.browser, 'life-survivors-published-e2e.spec.ts')
-  assert.equal(combined.laneNode, '')
+  assert.equal(combined.browser, 'mamono-jinkei-published-e2e.spec.ts')
   assert.equal(combined.audit, false)
 })
 
@@ -1442,15 +1162,14 @@ test('CI selection and distribution files run only the CI contracts', () => {
   ]) {
     const scope = selectScope([path, 'README.md'])
     assert.equal(scope.ci, true, path)
-    for (const key of ['runtime', 'pages', 'pagesBrowser', 'tower', 'ember', 'life', 'debug', 'bot', 'audit'])
+    for (const key of ['runtime', 'pages', 'pagesBrowser', 'tower', 'ember', 'debug', 'bot', 'audit'])
       assert.equal(scope[key], false, `${path} ${key}`)
-    for (const key of ['browser', 'unit', 'laneNode', 'node']) assert.equal(scope[key], '', `${path} ${key}`)
-    const life = selectScope([path, 'examples/games/life-survivors/tests/new-seed.test.ts'])
-    assert.equal(life.ci, true, path)
-    assert.equal(life.unit, 'examples/games/life-survivors/tests', path)
-    assert.equal(life.browser, 'life-survivors-published-e2e.spec.ts', path)
-    assert.equal(life.laneNode, '', path)
-    assert.equal(life.tower, false, path)
+    for (const key of ['browser', 'unit', 'node']) assert.equal(scope[key], '', `${path} ${key}`)
+    const mamono = selectScope([path, 'examples/games/mamono-jinkei/tests/new-seed.test.ts'])
+    assert.equal(mamono.ci, true, path)
+    assert.equal(mamono.unit, 'examples/games/mamono-jinkei/tests', path)
+    assert.equal(mamono.browser, 'mamono-jinkei-published-e2e.spec.ts', path)
+    assert.equal(mamono.tower, false, path)
   }
 })
 
@@ -1472,7 +1191,6 @@ test('games that use another game’s code or runtime assets are checked with it
       path
     )
     assert.equal(scope.browser, 'tower- ember-grid-e2e.spec.ts', path)
-    assert.equal(scope.life, false, path)
   }
   for (const path of [
     'examples/games/tower_diffence_with_jev/src/main.ts',
@@ -1485,10 +1203,9 @@ test('games that use another game’s code or runtime assets are checked with it
     assert.deepEqual(classify(path), ['tower', 'ember-grid'], path)
     assert.equal(selectScope([path]).browser, 'tower- ember-grid-e2e.spec.ts', path)
   }
-  // life-survivors, mamono-jinkei and anima-front play co-op over the rabbiters network session.
+  // mamono-jinkei and anima-front play co-op over the rabbiters network session.
   assert.deepEqual(classify('examples/games/rabbiters/src/network.ts'), [
     'rabbiters',
-    'life-survivors',
     'mamono-jinkei',
     'anima-front',
     'landing'
@@ -1496,13 +1213,9 @@ test('games that use another game’s code or runtime assets are checked with it
   const network = selectScope(['examples/games/rabbiters/src/network.ts'])
   assert.equal(
     network.unit,
-    'examples/games/rabbiters/tests examples/games/life-survivors/tests examples/games/mamono-jinkei/tests examples/games/anima-front/tests'
+    'examples/games/rabbiters/tests examples/games/mamono-jinkei/tests examples/games/anima-front/tests'
   )
-  assert.equal(network.life, true)
-  assert.equal(
-    network.browser,
-    'landing-e2e.spec.ts life-survivors-published-e2e.spec.ts mamono-jinkei-published-e2e.spec.ts'
-  )
+  assert.equal(network.browser, 'landing-e2e.spec.ts mamono-jinkei-published-e2e.spec.ts')
   assert.deepEqual(classify('examples/games/rabbiters/src/main.ts'), ['rabbiters', 'landing'])
   // The catalog links the tower model viewer, which links back, and shows tower portraits.
   assert.deepEqual(classify('examples/games/tower_diffence_with_jev/extra.html'), ['tower', 'landing'])
@@ -1627,7 +1340,6 @@ test('runtime asset URLs built from the base URL select every game that loads th
 
 test('landing runs when a game its E2E starts changes', () => {
   for (const path of [
-    'examples/games/lane-battle/simulation.js',
     'examples/games/rabbiters/src/main.ts',
     'examples/games/yoru-no-yashiki/src/main.ts',
     'tests/rabbiters-e2e.spec.ts'
@@ -1635,22 +1347,19 @@ test('landing runs when a game its E2E starts changes', () => {
     assert.equal(classify(path).at(-1), 'landing', path)
     assert.ok(selectScope([path]).browser.split(' ').includes('landing-e2e.spec.ts'), path)
   }
-  for (const game of ['ember-grid', 'life-survivors', 'mamono-jinkei'])
+  for (const game of ['ember-grid', 'mamono-jinkei'])
     assert.ok(!classify(`examples/games/${game}/src/main.ts`).includes('landing'), game)
   // Only the ones the landing E2E starts add the catalog contract test and nothing else beyond their own checks.
-  const lane = selectScope(['examples/games/lane-battle/simulation.js'])
-  assert.equal(lane.node, 'tests/landing-catalog.test.mjs')
-  assert.equal(lane.laneNode, 'examples/games/lane-battle/*.test.mjs')
-  assert.equal(lane.tower, false)
+  const rabbiters = selectScope(['examples/games/rabbiters/src/main.ts'])
+  assert.equal(rabbiters.node, 'tests/landing-catalog.test.mjs')
+  assert.equal(rabbiters.tower, false)
 })
 
 test('per-game build, browser and asset tool files select only their game', () => {
   for (const [path, scope, ...rest] of [
-    ['vite.config.life-survivors.mjs', 'life-survivors'],
     ['vite.config.rabbiters.mjs', 'rabbiters', 'landing'],
     ['vite.config.yoru-no-yashiki.mjs', 'yoru-no-yashiki', 'landing'],
     ['playwright.yoru-no-yashiki-real-moq.config.ts', 'yoru-no-yashiki', 'landing'],
-    ['playwright.life-survivors.config.ts', 'life-survivors'],
     ['vite.config.tower-debug.mjs', 'debug'],
     ['vitest.tower-debug-assets.config.mts', 'debug'],
     ['playwright.proximal.config.ts', 'tower'],
@@ -1671,11 +1380,10 @@ test('per-game build, browser and asset tool files select only their game', () =
 })
 
 test('multiple changed games are combined without selecting other games', () => {
-  const scope = selectScope(['tests/rabbiters-e2e.spec.ts', 'public/life-survivors/hero.png'])
-  assert.equal(scope.unit, 'examples/games/rabbiters/tests examples/games/life-survivors/tests')
+  const scope = selectScope(['tests/rabbiters-e2e.spec.ts', 'public/mamono-jinkei/hero.png'])
+  assert.equal(scope.unit, 'examples/games/rabbiters/tests examples/games/mamono-jinkei/tests')
   assert.equal(scope.tower, false)
-  assert.equal(scope.browser, 'landing-e2e.spec.ts life-survivors-published-e2e.spec.ts')
-  assert.equal(scope.life, true)
+  assert.equal(scope.browser, 'landing-e2e.spec.ts mamono-jinkei-published-e2e.spec.ts')
 })
 
 test('default Vitest config excludes Playwright specs without narrowing unit test includes', () => {
@@ -1983,7 +1691,7 @@ test('Chromium installs reuse Playwright packages and refresh apt lists only on 
   assert.deepEqual(await apt([aptCall]), { ok: false, calls: [aptCall, 'sudo apt-get update', aptCall] })
   const workflow = readFileSync('.github/workflows/check.yml', 'utf8')
   assert.doesNotMatch(workflow, /--with-deps|apt-get update/)
-  assert.equal(workflow.match(/^        run: node scripts\/ci-install-chromium\.mjs$/gm)?.length, 2)
+  assert.equal(workflow.match(/^        run: node scripts\/ci-install-chromium\.mjs$/gm)?.length, 1)
   assert.equal(workflow.match(/^        run: node scripts\/ci-install-chromium\.mjs .*$/gm)?.length, 1)
   assert.match(
     workflow,
@@ -1994,7 +1702,7 @@ test('Chromium installs reuse Playwright packages and refresh apt lists only on 
     workflow,
     /- id: deployment\n        uses: actions\/deploy-pages@v4\n        with:\n          reporting_interval: 1000\n/
   )
-  for (const name of ['browser-backed unit tests', 'life-survivors'])
+  for (const name of ['browser-backed unit tests'])
     assert.match(
       workflow,
       new RegExp(

@@ -25,7 +25,6 @@ jobs:
       runtime: ${{ steps.scope.outputs.runtime }}
       tower: ${{ steps.scope.outputs.tower }}
       ember: ${{ steps.scope.outputs.ember }}
-      life: ${{ steps.scope.outputs.life }}
       debug: ${{ steps.scope.outputs.debug }}
       bot: ${{ steps.scope.outputs.bot }}
       audit: ${{ steps.scope.outputs.audit }}
@@ -37,7 +36,6 @@ jobs:
       unit: ${{ steps.scope.outputs.unit }}
       unitShards: ${{ steps.scope.outputs.unitShards }}
       node: ${{ steps.scope.outputs.node }}
-      laneNode: ${{ steps.scope.outputs.laneNode }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -151,44 +149,6 @@ jobs:
         if: needs.changes.outputs.debug == 'true'
       - run: npm run test:tower-debug
         if: needs.changes.outputs.debug == 'true'
-  lane-node:
-    needs: changes
-    if: needs.changes.outputs.laneNode != ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: |
-            /*
-            !/public/
-          sparse-checkout-cone-mode: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-      - uses: actions/cache@v4
-        id: sdk-generated
-        with:
-          path: .generated/moqt-sdk
-          key: sdk-generated-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('sdk/source.json', 'sdk/package.json', 'scripts/setup-sdk.mjs', 'scripts/sdk-source-text.mjs') }}
-      - uses: actions/cache@v4
-        if: steps.sdk-generated.outputs.cache-hit != 'true'
-        with:
-          path: |
-            .sdk-cache
-            .generated/moqt-sdk
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: sdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('sdk/source.json', 'sdk/package.json', 'scripts/setup-sdk.mjs', 'scripts/sdk-source-text.mjs') }}
-      - run: node scripts/setup-sdk.mjs
-      - run: npm ci --ignore-scripts
-      - name: Lane Node tests
-        run: node --test --test-shard=${{ matrix.shard }}/${{ strategy.job-total }} ${{ needs.changes.outputs.laneNode }}
   unit:
     needs: changes
     if: needs.changes.outputs.unit != ''
@@ -230,66 +190,6 @@ jobs:
         run: node scripts/ci-install-chromium.mjs
       - name: Unit tests
         run: npx vitest run ${{ needs.changes.outputs.unit }} --shard=${{ matrix.shard }}/${{ strategy.job-total }} --maxWorkers=4
-  life-browser:
-    needs: changes
-    if: needs.changes.outputs.life == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: |
-            /*
-            !/public/
-          sparse-checkout-cone-mode: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-      - uses: actions/cache@v4
-        id: sdk-generated
-        with:
-          path: .generated/moqt-sdk
-          key: sdk-generated-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('sdk/source.json', 'sdk/package.json', 'scripts/setup-sdk.mjs', 'scripts/sdk-source-text.mjs') }}
-      - uses: actions/cache@v4
-        if: steps.sdk-generated.outputs.cache-hit != 'true'
-        with:
-          path: |
-            .sdk-cache
-            .generated/moqt-sdk
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: sdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('sdk/source.json', 'sdk/package.json', 'scripts/setup-sdk.mjs', 'scripts/sdk-source-text.mjs') }}
-      - run: node scripts/setup-sdk.mjs
-      - run: npm ci --ignore-scripts
-      - uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-      - name: Install Chromium for life-survivors
-        run: node scripts/ci-install-chromium.mjs
-      # Heavy tests share title prefixes, so deal the sorted names in turn (the Pages weights list none of these).
-      - name: Select this shard's life-survivors tests
-        shell: bash
-        run: |
-          npx playwright test --config playwright.life-survivors.config.ts --list |
-            node scripts/ci-pages-shard.mjs ${{ matrix.shard }} ${{ strategy.job-total }} > shard-tests.txt
-          cat shard-tests.txt
-          test -s shard-tests.txt
-      - name: Test life-survivors in Chromium
-        run: npm run e2e:life-survivors -- --test-list shard-tests.txt --workers=2
-      - name: Upload life-survivors browser failure evidence
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: life-survivors-browser-${{ github.sha }}-shard-${{ matrix.shard }}
-          path: test-results/
-          if-no-files-found: ignore
-          retention-days: 14
   slow-checks:
     needs: changes
     if: needs.changes.outputs.tower == 'true' || needs.changes.outputs.bot == 'true' || needs.changes.outputs.audit == 'true'
@@ -437,12 +337,10 @@ jobs:
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       needs.changes.result == 'success' && needs.changes.outputs.pages == 'true' && needs.build.result == 'success' &&
       needs.check.result == 'success' &&
-      (needs.lane-node.result == 'success' || (needs.lane-node.result == 'skipped' && needs.changes.outputs.laneNode == '')) &&
       (needs.unit.result == 'success' || (needs.unit.result == 'skipped' && needs.changes.outputs.unit == '')) &&
-      (needs.life-browser.result == 'success' || needs.life-browser.result == 'skipped') &&
       (needs.slow-checks.result == 'success' || needs.slow-checks.result == 'skipped') &&
       (needs.browser.result == 'success' || needs.browser.result == 'skipped')
-    needs: [changes, build, check, lane-node, unit, life-browser, slow-checks, browser]
+    needs: [changes, build, check, unit, slow-checks, browser]
     runs-on: ubuntu-latest
     permissions:
       contents: read

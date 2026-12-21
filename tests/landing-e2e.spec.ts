@@ -18,15 +18,11 @@ for (const viewport of [
     await page.goto(root)
     await expect(page).toHaveTitle('MoQ Games')
     await expect(page.getByRole('heading', { name: 'キャッスルナイツ', exact: true })).toBeVisible()
-    await expect(page.getByRole('article')).toHaveCount(9)
+    await expect(page.getByRole('article')).toHaveCount(7)
     await expect(page.getByRole('link', { name: 'キャラクタービューワー', exact: true })).toBeInViewport({ ratio: 1 })
     await expect(page.getByRole('link', { name: 'ゲームをプレイ: デスガイヤ' })).toHaveAttribute(
       'href',
       './examples/games/ember-grid/index.html'
-    )
-    await expect(page.getByRole('link', { name: 'ゲームをプレイ: うんこ大惨事' })).toHaveAttribute(
-      'href',
-      './examples/games/lane-battle/index.html'
     )
     await expect(page.getByRole('link', { name: 'ゲームをプレイ: ウサギ・イヤ・ラビット' })).toHaveAttribute(
       'href',
@@ -87,10 +83,6 @@ test('non-JavaScript entry still offers the existing game URL', async ({ browser
     'href',
     './examples/games/ember-grid/index.html'
   )
-  await expect(page.getByRole('link', { name: 'うんこ大惨事をプレイ' })).toHaveAttribute(
-    'href',
-    './examples/games/lane-battle/index.html'
-  )
   await expect(page.getByRole('link', { name: 'ウサギ・イヤ・ラビットをプレイ' })).toHaveAttribute(
     'href',
     './examples/games/rabbiters/index.html'
@@ -100,8 +92,6 @@ test('non-JavaScript entry still offers the existing game URL', async ({ browser
 
 for (const [title, path] of [
   ['デスガイヤ', 'ember-grid'],
-  ['うんこ大惨事', 'lane-battle'],
-  ['ジンセイガ・ツライデース', 'life-survivors'],
   ['夜の屋敷', 'yoru-no-yashiki']
 ]) {
   test(`opens ${title} from the catalog`, async ({ page }) => {
@@ -119,24 +109,6 @@ test('loads 夜の屋敷 runtime through the catalog', async ({ page }) => {
   await page.getByRole('link', { name: 'ゲームをプレイ: 夜の屋敷' }).click()
   await expect(page.getByRole('heading', { name: '夜の屋敷' })).toBeVisible()
   expect(errors).toEqual([])
-})
-
-test('starts Lane Battle through the catalog with its runtime assets', async ({ page }) => {
-  const errors: string[] = []
-  const failed: string[] = []
-  page.on('pageerror', (error) => errors.push(error.message))
-  page.on('response', (response) => {
-    if (response.status() >= 400) failed.push(`${response.status()} ${response.url()}`)
-  })
-  await page.goto(root)
-  await page.getByRole('link', { name: 'ゲームをプレイ: うんこ大惨事' }).click()
-  await page.getByRole('button', { name: 'ステージ選択へ' }).click()
-  await page.getByRole('button', { name: 'ブリッと出撃' }).click()
-  await page.getByRole('button', { name: 'カチカチうんこを召喚 35', exact: true }).click()
-  await expect(page.locator('#field canvas')).toBeVisible()
-  await expect(page.locator('#clock')).not.toHaveText('00:00')
-  expect(errors).toEqual([])
-  expect(failed).toEqual([])
 })
 
 test('starts Rabbiters through the catalog', async ({ page }) => {
@@ -179,12 +151,12 @@ test('loads the Rabbiters MoQ WASM through the catalog', async ({ page }) => {
   await expect.poll(() => page.evaluate(() => Reflect.get(globalThis, '__rabbitersTransportAttempted'))).toBe(true)
 })
 
-test('all four cards are reachable in tab order', async ({ page }) => {
+test('all three cards are reachable in tab order', async ({ page }) => {
   await page.goto(root)
   await page.getByRole('link', { name: 'MoQ Games ホーム' }).focus()
   await page.keyboard.press('Tab')
   await expect(page.getByRole('link', { name: 'キャラクタービューワー', exact: true })).toBeFocused()
-  for (const title of ['キャッスルナイツ', 'デスガイヤ', 'うんこ大惨事', 'ウサギ・イヤ・ラビット']) {
+  for (const title of ['キャッスルナイツ', 'デスガイヤ', 'ウサギ・イヤ・ラビット']) {
     await page.keyboard.press('Tab')
     await expect(page.getByRole('link', { name: `ゲームをプレイ: ${title}`, exact: true })).toBeFocused()
   }

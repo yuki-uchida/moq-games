@@ -20,7 +20,7 @@ export function parsePagesList(source) {
   return names
 }
 
-// Must match `--workers=2` in .github/workflows/check.yml (browser and life-browser jobs).
+// Must match `--workers=2` in .github/workflows/check.yml (browser job).
 export const PAGES_WORKERS = 2
 
 // Playwright runs a shard's tests in collection order, each worker taking the next test when it frees up.

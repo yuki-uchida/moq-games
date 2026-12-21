@@ -5,9 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 export const games = [
   'tower',
   'rabbiters',
-  'life-survivors',
   'ember-grid',
-  'lane-battle',
   'yoru-no-yashiki',
   'mamono-jinkei',
   'hoshi-no-hamham',
@@ -21,7 +19,6 @@ const dependents = [
     'ember-grid',
     /^(examples\/games\/tower_diffence_with_jev\/src\/(game|progression|rendering)\/|public\/tower-defense-(art|sfx)\/)/
   ],
-  ['life-survivors', /^examples\/games\/rabbiters\/src\/network\.ts$/],
   ['mamono-jinkei', /^examples\/games\/rabbiters\/src\/network\.ts$/],
   ['anima-front', /^examples\/games\/rabbiters\/src\/network\.ts$/],
   [
@@ -41,7 +38,7 @@ const ciOnly = new Set([
 ])
 
 // Games that tests/landing-e2e.spec.ts starts, so every path they own also selects landing.
-const launchedByLanding = ['rabbiters', 'lane-battle', 'yoru-no-yashiki']
+const launchedByLanding = ['rabbiters', 'yoru-no-yashiki']
 
 /** The scopes a changed path selects, its owner first; empty for documentation and agent instructions. */
 export function classify(path) {
@@ -137,9 +134,9 @@ function targetedShards(specs) {
 // Shared files and the games that use them (owner first). The import-walk contract test in tests/ci-scope.test.mjs
 // fails if a game starts importing one of these without being listed; any other file under these folders checks all.
 const sharedUsers = {
-  'examples/games/shared/UiSound.ts': ['tower', 'rabbiters', 'life-survivors', 'ember-grid', 'lane-battle'],
+  'examples/games/shared/UiSound.ts': ['tower', 'rabbiters', 'ember-grid'],
   'examples/games/shared/ImpactArt.ts': ['tower', 'ember-grid'],
-  'utils/relayPresets.ts': ['tower', 'rabbiters', 'life-survivors', 'mamono-jinkei', 'anima-front'],
+  'utils/relayPresets.ts': ['tower', 'rabbiters', 'mamono-jinkei', 'anima-front'],
   'utils/media/objectStatus.ts': ['tower', 'yoru-no-yashiki'],
   'utils/moqJson.ts': ['tower'],
   'lib/moqt/moqtClient.ts': ['tower', 'yoru-no-yashiki']
@@ -148,7 +145,6 @@ const sharedUsers = {
 function unitFor(has) {
   const unit = []
   for (const game of games.filter((game) => has(game))) {
-    if (game === 'lane-battle') continue
     unit.push('examples/games/' + (game === 'tower' ? 'tower_diffence_with_jev' : game) + '/tests')
   }
   if (has('tower')) unit.push(...towerUnitExtras)
@@ -168,15 +164,12 @@ const fullOrder = [...fullUnit, ...fullNode]
 // A full run keeps ~15 CPU jobs busy, so more shards only add setup; a tower-only run leaves room for 18 within the 20 concurrent-job limit.
 const fullRunShards = Array.from({ length: 16 }, (_, index) => index + 1)
 const towerShards = Array.from({ length: 18 }, (_, index) => index + 1)
-const laneNodeGlob = 'examples/games/lane-battle/*.test.mjs'
 const pagesChecks = { pagesBrowser: true, browser: '', shards: JSON.stringify(fullRunShards), pages: true }
 
 /** The check outputs that exercise each workflow job; a job not listed here makes a change to it check everything. */
 export const workflowJobChecks = {
   check: { runtime: true, ember: true, debug: true, node: fullNode.join(' '), ci: true },
   unit: { unit: fullUnit.join(' ') },
-  'lane-node': { laneNode: laneNodeGlob },
-  'life-browser': { life: true },
   'slow-checks': { tower: true, bot: true, audit: true },
   browser: pagesChecks,
   build: pagesChecks
@@ -264,7 +257,6 @@ export function selectScope(paths, { workflowJobs, deleted = [] } = {}) {
     runtime: gameRuntime || required('runtime'),
     tower: has('tower') || required('tower'),
     ember: has('ember-grid') || required('ember'),
-    life: has('life-survivors') || required('life'),
     debug: has('debug') || required('debug'),
     bot: has('bot') || has('tower') || required('bot'),
     audit: shared || required('audit'),
@@ -277,7 +269,6 @@ export function selectScope(paths, { workflowJobs, deleted = [] } = {}) {
             has('tower') && 'tower-',
             has('landing') && 'landing-e2e.spec.ts',
             has('ember-grid') && 'ember-grid-e2e.spec.ts',
-            has('life-survivors') && 'life-survivors-published-e2e.spec.ts',
             has('mamono-jinkei') && 'mamono-jinkei-published-e2e.spec.ts',
             ...specs
           ]
@@ -296,13 +287,11 @@ export function selectScope(paths, { workflowJobs, deleted = [] } = {}) {
       has('tower') ||
       has('landing') ||
       has('ember-grid') ||
-      has('life-survivors') ||
       has('mamono-jinkei') ||
       specs.length > 0 ||
       required('pagesBrowser'),
     unit,
     unitShards: JSON.stringify(Array.from({ length: unitShardCount }, (_, index) => index + 1)),
-    laneNode: has('lane-battle') || required('laneNode') ? laneNodeGlob : '',
     node: merged([...nodeFor(has), ...(towerTargeted ? [...targeted.node].sort() : [])], 'node')
   }
 }

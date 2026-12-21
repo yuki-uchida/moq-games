@@ -4,10 +4,6 @@
   "defaultSeconds": 1,
   "seconds": {
     "examples/games/ember-grid/tests/music.test.ts": 12,
-    "examples/games/life-survivors/tests/career-deaths.test.ts": 12,
-    "examples/games/life-survivors/tests/family-choice.test.ts": 39,
-    "examples/games/life-survivors/tests/game.test.ts": 24,
-    "examples/games/life-survivors/tests/life-path-playthrough.test.ts": 52,
     "examples/games/rabbiters/tests/campaign-seed-1.test.ts": 55,
     "examples/games/rabbiters/tests/campaign-seed-2.test.ts": 35,
     "examples/games/rabbiters/tests/campaign-seed-3.test.ts": 35,
