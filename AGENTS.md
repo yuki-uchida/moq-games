@@ -36,4 +36,4 @@ Before launching any subagent (Agent tool or T3 `delegate_task`), read and follo
 
 The user permits sharing the context a task needs, including source code from this repository, with models from other vendors. Never include secrets or credentials, and let the runtime's approval and sharing limits and explicit user instructions take precedence.
 
-When a `/goal` is set (a "Goal set:" kickoff message or an active goal), read and follow `.claude/skills/goal-review/SKILL.md` before doing the work: evaluate the goal yourself first; once you pass it, get a cross-vendor second opinion. Both must pass, and fixes go to a lower same-vendor model.
+When a `/goal` is set (a "Goal set:" kickoff message or an active goal), read and follow `.claude/skills/goal-review/SKILL.md` before doing the work: evaluate the goal yourself first; once you pass it, get a cross-vendor second opinion. Both must pass, and fixes go to a lower same-vendor model or, on Codex, to the same model at a lower reasoning level.
